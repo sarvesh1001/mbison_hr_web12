@@ -1,0 +1,2552 @@
+### 1. `src/app/employees/page.tsx`
+```tsx
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type {
+  EmployeeRow,
+  HRWorkLocation,
+  ImportJob,
+  OrgUnitRow,
+} from "@mbison-hr/shared-types";
+import { AppShell } from "@/components/AppShell";
+import { useHRAuth } from "@/context/HRAuthContext";
+
+export default function EmployeesPage() {
+  const { api } = useHRAuth();
+  const [employees, setEmployees] = useState<EmployeeRow[]>([]);
+  const [locations, setLocations] = useState<HRWorkLocation[]>([]);
+  const [orgUnits, setOrgUnits] = useState<OrgUnitRow[]>([]);
+  const [search, setSearch] = useState("");
+  const [activeOnly, setActiveOnly] = useState(true);
+  const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  const [empCode, setEmpCode] = useState("");
+  const [bioCode, setBioCode] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [locId, setLocId] = useState("");
+  const [deptId, setDeptId] = useState("");
+  const [desigId, setDesigId] = useState("");
+  const [hireDate, setHireDate] = useState(new Date().toISOString().slice(0, 10));
+  const [createLogin, setCreateLogin] = useState(false);
+  const [loginPassword, setLoginPassword] = useState("");
+  const [hrRoleName, setHrRoleName] = useState("employee");
+
+  const [editing, setEditing] = useState<EmployeeRow | null>(null);
+  const [editCode, setEditCode] = useState("");
+  const [editBioCode, setEditBioCode] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editLocId, setEditLocId] = useState("");
+  const [editDeptId, setEditDeptId] = useState("");
+  const [editDesigId, setEditDesigId] = useState("");
+  const [editHireDate, setEditHireDate] = useState("");
+  const [editStatus, setEditStatus] = useState("active");
+  const [editCreateLogin, setEditCreateLogin] = useState(false);
+  const [editLoginPass, setEditLoginPass] = useState("");
+  const [editRoleName, setEditRoleName] = useState("employee");
+
+  const [bulkText, setBulkText] = useState(
+    "employee_code,biometric_code,full_name,phone,email,work_location,department,designation,hire_date,create_login,login_password,hr_role_name\n" +
+      "EMP004,104,Sita Devi,+919800000004,sita@factory.local,HQ,Stitching,Operator,2026-04-01,false,,employee\n" +
+      "EMP005,105,Mohan Lal,,,,HQ,,,false,,"
+  );
+  const [busy, setBusy] = useState(false);
+
+  const departments = useMemo(
+    () => orgUnits.filter((u) => u.unit_type === "department"),
+    [orgUnits]
+  );
+  const designations = useMemo(
+    () => orgUnits.filter((u) => u.unit_type === "designation"),
+    [orgUnits]
+  );
+  const locMap = useMemo(
+    () => new Map(locations.map((l) => [l.id, l.name])),
+    [locations]
+  );
+  const unitMap = useMemo(
+    () => new Map(orgUnits.map((u) => [u.org_unit_id, u.name])),
+    [orgUnits]
+  );
+
+  const load = useCallback(
+    async (onlyActive = activeOnly) => {
+      try {
+        const [emps, locs, units] = await Promise.all([
+          api.listEmployees({
+            q: search.trim() || undefined,
+            activeOnly: onlyActive,
+          }),
+          api.listLocations(false),
+          api.listOrgUnits(),
+        ]);
+        setEmployees(emps || []);
+        setLocations(locs || []);
+        setOrgUnits(units || []);
+        setLocId((prev) => (!prev && locs?.length ? String(locs[0].id) : prev));
+      } catch (e: any) {
+        setErrMsg(e.message || "Failed to load employees");
+      }
+    },
+    [api, activeOnly, search]
+  );
+
+  useEffect(() => {
+    void load(activeOnly);
+  }, [activeOnly, load]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
+    setErrMsg("");
+    try {
+      await api.createEmployee({
+        employee_code: empCode,
+        biometric_code: bioCode || undefined,
+        full_name: fullName,
+        phone: phone || undefined,
+        email: email || undefined,
+        work_location_id: locId ? Number(locId) : undefined,
+        department_id: deptId || undefined,
+        designation_id: desigId || undefined,
+        hire_date: hireDate || undefined,
+        create_login: createLogin,
+        login_password: createLogin ? loginPassword : undefined,
+        hr_role_name: createLogin ? hrRoleName : undefined,
+      });
+      setEmpCode("");
+      setBioCode("");
+      setFullName("");
+      setPhone("");
+      setEmail("");
+      setLoginPassword("");
+      setCreateLogin(false);
+      await load();
+      setMsg("Employee created!");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startEdit = (emp: EmployeeRow) => {
+    setEditing(emp);
+    setEditCode(emp.employee_code);
+    setEditBioCode(emp.biometric_code || "");
+    setEditName(emp.full_name);
+    setEditPhone("");
+    setEditEmail(emp.email || "");
+    setEditLocId(emp.work_location_id ? String(emp.work_location_id) : "");
+    setEditDeptId(emp.department_id || "");
+    setEditDesigId(emp.designation_id || "");
+    setEditHireDate(emp.hire_date || "");
+    setEditStatus(emp.employment_status || "active");
+    setEditCreateLogin(false);
+    setEditLoginPass("");
+    setEditRoleName("employee");
+  };
+
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setBusy(true);
+    setMsg("");
+    setErrMsg("");
+    try {
+      const body: Record<string, any> = {
+        employee_code: editCode,
+        biometric_code: editBioCode,
+        full_name: editName,
+        email: editEmail,
+        hire_date: editHireDate,
+        employment_status: editStatus,
+        is_active: editStatus !== "exited",
+      };
+      if (editPhone.trim() !== "") body.phone = editPhone.trim();
+      if (editLocId) body.work_location_id = Number(editLocId);
+      else body.clear_location = true;
+
+      if (editDeptId) body.department_id = editDeptId;
+      else body.clear_department = true;
+
+      if (editDesigId) body.designation_id = editDesigId;
+      else body.clear_designation = true;
+
+      if (!editing.user_id && editCreateLogin) {
+        body.create_login = true;
+        body.login_password = editLoginPass;
+        body.hr_role_name = editRoleName;
+      }
+
+      await api.updateEmployee(editing.employee_id, body);
+      setEditing(null);
+      await load();
+      setMsg("Employee updated.");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExit = async (emp: EmployeeRow) => {
+    const exitDate = window.prompt(
+      `Mark ${emp.full_name} (${emp.employee_code}) as exited?\nEnter exit date (YYYY-MM-DD):`,
+      new Date().toISOString().slice(0, 10)
+    );
+    if (!exitDate) return;
+    setMsg("");
+    setErrMsg("");
+    try {
+      await api.exitEmployee(emp.employee_id, exitDate);
+      await load();
+      setMsg(`${emp.full_name} marked as exited (${exitDate}).`);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const handleBulkImport = async () => {
+    setBusy(true);
+    setMsg("Queueing bulk import job...");
+    setErrMsg("");
+    try {
+      const enq = await api.bulkImportEmployees(bulkText);
+      let job: ImportJob = enq.job;
+      setMsg(`Import queued (${job.total_rows} rows)...`);
+
+      const pollInterval = Math.max(400, enq.poll_after_ms || 1000);
+      const deadline = Date.now() + 5 * 60 * 1000;
+      while (job.status === "queued" || job.status === "processing") {
+        if (Date.now() > deadline) {
+          setErrMsg(
+            `Import is still ${job.status} after 5 minutes. Job ID: ${job.job_id}`
+          );
+          return;
+        }
+        await new Promise((r) => setTimeout(r, pollInterval));
+        try {
+          job = await api.getBulkImportJob(job.job_id);
+        } catch {
+          continue;
+        }
+        setMsg(
+          `Import ${job.status}: ${job.created_count}/${job.total_rows} created, ${job.failed_count} failed...`
+        );
+      }
+
+      await load();
+      const errSummary = job.errors?.length
+        ? ` • Errors: ${job.errors
+            .slice(0, 5)
+            .map((e) => `Row ${e.row} (${e.employee_code || "?"}): ${e.error}`)
+            .join(" | ")}${
+            job.errors.length > 5 ? ` …and ${job.errors.length - 5} more` : ""
+          }`
+        : "";
+      setMsg(
+        `Bulk import ${job.status}: ${job.created_count}/${job.total_rows} created${errSummary}`
+      );
+    } catch (e: any) {
+      setErrMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCsvFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkText(await file.text());
+    setMsg(`Loaded ${file.name} into CSV editor. Click "Run Bulk Import" to submit.`);
+  };
+
+  const downloadSampleCsv = () => {
+    const sample =
+      "employee_code,biometric_code,full_name,phone,email,work_location,department,designation,hire_date,create_login,login_password,hr_role_name\n" +
+      "EMP101,101,Asha Verma,+919811111101,asha@example.com,HQ,Stitching,Operator,2026-04-01,true,Welcome@123,employee\n" +
+      "EMP102,102,Raju Singh,,,,HQ,,,false,,\n";
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mbison_employees_sample.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-extrabold text-slate-900">Employees</h1>
+        {msg && (
+          <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 text-sm font-semibold text-indigo-800">
+            {msg}
+          </div>
+        )}
+        {errMsg && (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm font-semibold text-red-700">
+            {errMsg}
+          </div>
+        )}
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <form
+            onSubmit={handleCreate}
+            className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3"
+          >
+            <h2 className="text-lg font-bold text-slate-900">Add Employee</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Employee Code (EMP001)"
+                value={empCode}
+                onChange={(e) => setEmpCode(e.target.value)}
+                required
+              />
+              <input
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Biometric Punch ID (101)"
+                value={bioCode}
+                onChange={(e) => setBioCode(e.target.value)}
+              />
+            </div>
+            <input
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              placeholder="Full Name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Phone (+91... optional)"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+              <input
+                type="email"
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Email (optional)"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                value={locId}
+                onChange={(e) => setLocId(e.target.value)}
+              >
+                <option value="">Select Location</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                value={hireDate}
+                onChange={(e) => setHireDate(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                value={deptId}
+                onChange={(e) => setDeptId(e.target.value)}
+              >
+                <option value="">Department (optional)</option>
+                {departments.map((d) => (
+                  <option key={d.org_unit_id} value={d.org_unit_id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                value={desigId}
+                onChange={(e) => setDesigId(e.target.value)}
+              >
+                <option value="">Designation (optional)</option>
+                {designations.map((d) => (
+                  <option key={d.org_unit_id} value={d.org_unit_id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label className="flex items-center gap-2 text-sm text-slate-700 pt-1">
+              <input
+                type="checkbox"
+                checked={createLogin}
+                onChange={(e) => setCreateLogin(e.target.checked)}
+              />
+              Create Mbison App Login (leave unchecked for biometric-only workers)
+            </label>
+
+            {createLogin && (
+              <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+                <input
+                  type="password"
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Initial Password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  required
+                />
+                <select
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  value={hrRoleName}
+                  onChange={(e) => setHrRoleName(e.target.value)}
+                >
+                  <option value="employee">Employee (Self-Service)</option>
+                  <option value="supervisor">Supervisor</option>
+                  <option value="hr_manager">HR Manager</option>
+                </select>
+              </div>
+            )}
+
+            <button
+              disabled={busy}
+              className="w-full rounded-xl bg-[#49B9DF] hover:bg-[#269BC4] py-2.5 text-sm font-bold text-white"
+            >
+              Save Employee
+            </button>
+          </form>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Bulk Import Employees (CSV)
+                </h2>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadSampleCsv}
+                    className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-700"
+                  >
+                    Sample CSV
+                  </button>
+                  <label className="cursor-pointer rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
+                    Load .csv File
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={handleCsvFileChange}
+                    />
+                  </label>
+                </div>
+              </div>
+              <textarea
+                rows={8}
+                className="mt-3 w-full rounded-xl border border-slate-300 p-3 font-mono text-xs"
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+              />
+            </div>
+            <button
+              disabled={busy}
+              onClick={handleBulkImport}
+              className="mt-3 w-full rounded-xl border border-indigo-600 py-2.5 text-sm font-bold text-indigo-700 hover:bg-indigo-50"
+            >
+              Run Bulk Import
+            </button>
+          </div>
+        </div>
+
+        {editing && (
+          <form
+            onSubmit={handleUpdate}
+            className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Edit Employee: {editing.full_name} ({editing.employee_code})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="text-xs font-bold text-slate-500"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-4">
+              <input className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editCode} onChange={(e) => setEditCode(e.target.value)} required placeholder="Code" />
+              <input className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editBioCode} onChange={(e) => setEditBioCode(e.target.value)} placeholder="Bio Code" />
+              <input className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editName} onChange={(e) => setEditName(e.target.value)} required placeholder="Full Name" />
+              <input className="rounded-xl border bg-white px-3 py-1.5 text-sm" placeholder={editing.has_phone ? "Phone (blank to keep)" : "+91..."} value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
+              <select className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editLocId} onChange={(e) => setEditLocId(e.target.value)}>
+                <option value="">No Location</option>
+                {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+              <select className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)}>
+                <option value="">No Department</option>
+                {departments.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+              </select>
+              <select className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editDesigId} onChange={(e) => setEditDesigId(e.target.value)}>
+                <option value="">No Designation</option>
+                {designations.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+              </select>
+              <select className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
+                <option value="active">Active</option>
+                <option value="on_notice">On Notice</option>
+                <option value="suspended">Suspended</option>
+              </select>
+              <input type="email" className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="Email" />
+              <input type="date" className="rounded-xl border bg-white px-3 py-1.5 text-sm" value={editHireDate} onChange={(e) => setEditHireDate(e.target.value)} />
+            </div>
+            {!editing.user_id && (
+              <div>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input type="checkbox" checked={editCreateLogin} onChange={(e) => setEditCreateLogin(e.target.checked)} />
+                  Provision Mbison App Login (requires +91 Phone above)
+                </label>
+                {editCreateLogin && (
+                  <div className="mt-2 grid max-w-md grid-cols-2 gap-2">
+                    <input type="password" className="rounded-xl border bg-white px-2.5 py-1.5 text-sm" placeholder="Initial Password" value={editLoginPass} onChange={(e) => setEditLoginPass(e.target.value)} required />
+                    <select className="rounded-xl border bg-white px-2.5 py-1.5 text-sm" value={editRoleName} onChange={(e) => setEditRoleName(e.target.value)}>
+                      <option value="employee">Employee</option>
+                      <option value="supervisor">Supervisor</option>
+                      <option value="hr_manager">HR Manager</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <button disabled={busy} className="rounded-xl bg-indigo-600 px-4 py-1.5 text-sm font-bold text-white">Save Changes</button>
+              <button type="button" onClick={() => setEditing(null)} className="rounded-xl border bg-white px-4 py-1.5 text-sm font-bold">Cancel</button>
+            </div>
+          </form>
+        )}
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              Directory ({employees.length})
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={activeOnly}
+                  onChange={(e) => setActiveOnly(e.target.checked)}
+                />
+                Active only
+              </label>
+              <input
+                className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
+                placeholder="Search name, code, bio..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && void load()}
+              />
+              <button
+                onClick={() => void load()}
+                className="rounded-xl bg-slate-900 px-3.5 py-1.5 text-sm font-bold text-white"
+              >
+                Search
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="py-2">Code</th>
+                  <th>Biometric ID</th>
+                  <th>Name</th>
+                  <th>Site / Dept</th>
+                  <th>Login</th>
+                  <th>Status</th>
+                  <th>Employee UUID</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {employees.map((e) => (
+                  <tr key={e.employee_id}>
+                    <td className="py-2 font-bold">{e.employee_code}</td>
+                    <td>{e.biometric_code || "—"}</td>
+                    <td>{e.full_name}</td>
+                    <td className="text-xs text-slate-600">
+                      {e.work_location_id
+                        ? locMap.get(e.work_location_id) || `#${e.work_location_id}`
+                        : "—"}
+                      {e.department_id
+                        ? ` • ${unitMap.get(e.department_id) || "Dept"}`
+                        : ""}
+                    </td>
+                    <td>
+                      {e.user_id ? (
+                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                          Linked
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">Biometric only</span>
+                      )}
+                    </td>
+                    <td className="capitalize">
+                      {e.employment_status.replace("_", " ")}
+                    </td>
+                    <td className="font-mono text-xs text-slate-500">
+                      <button
+                        onClick={() => {
+                          navigator.clipboard?.writeText(e.employee_id);
+                          setMsg(`Copied ${e.employee_id}`);
+                        }}
+                        className="hover:text-indigo-600 underline"
+                      >
+                        {e.employee_id}
+                      </button>
+                    </td>
+                    <td className="text-right space-x-2 whitespace-nowrap">
+                      <button
+                        onClick={() => startEdit(e)}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-700"
+                      >
+                        Edit
+                      </button>
+                      {e.is_active && (
+                        <button
+                          onClick={() => void handleExit(e)}
+                          className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700"
+                        >
+                          Exit
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+```
+
+---
+
+### 2. `src/app/attendance/page.tsx`
+```tsx
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useHRAuth } from "@/context/HRAuthContext";
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function StatusBadge({ status, dirty }: { status: string; dirty?: boolean }) {
+  const styles: Record<string, string> = {
+    present: "bg-emerald-100 text-emerald-800",
+    absent: "bg-rose-100 text-rose-800",
+    half_day: "bg-amber-100 text-amber-800",
+    late: "bg-orange-100 text-orange-800",
+    on_leave: "bg-sky-100 text-sky-800",
+    holiday: "bg-purple-100 text-purple-800",
+    weekly_off: "bg-slate-100 text-slate-700",
+    incomplete: "bg-yellow-100 text-yellow-800",
+    exempt: "bg-violet-100 text-violet-800",
+    unmarked: "bg-slate-100 text-slate-500",
+  };
+  const labelMap: Record<string, string> = {
+    present: "😊 Present",
+    absent: "🔴 Absent",
+    half_day: "🌓 Half Day",
+    late: "⏰ Late",
+    exempt: "⚡ Exempt",
+    unmarked: "Unmarked",
+    on_leave: "On Leave",
+    holiday: "Holiday",
+    weekly_off: "Weekly Off",
+    incomplete: "Incomplete",
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+        styles[status] || "bg-slate-100 text-slate-700"
+      }`}
+    >
+      {labelMap[status] || status.replace(/_/g, " ")}
+      {dirty ? " *" : ""}
+    </span>
+  );
+}
+
+const inputCls =
+  "w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-none";
+
+export default function AttendancePage() {
+  const { api } = useHRAuth();
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [tab, setTab] = useState<"rollcall" | "shifts" | "policies" | "import">("rollcall");
+  const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [designations, setDesignations] = useState<any[]>([]);
+  const [locations, setLocations] = useState<any[]>([]);
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [shifts, setShifts] = useState<any[]>([]);
+  const [holidays, setHolidays] = useState<any[]>([]);
+  const [policies, setPolicies] = useState<any[]>([]);
+
+  const [rosterDate, setRosterDate] = useState(today);
+  const [rosterDeptID, setRosterDeptID] = useState("");
+  const [rosterLocID, setRosterLocID] = useState("");
+  const [roster, setRoster] = useState<any[]>([]);
+  const [draftMarks, setDraftMarks] = useState<Record<string, { status: string; notes: string }>>({});
+  const [savingRoster, setSavingRoster] = useState(false);
+
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [summaries, setSummaries] = useState<any[]>([]);
+
+  const [editingShift, setEditingShift] = useState<any | null>(null);
+  const [shiftName, setShiftName] = useState("General Shift");
+  const [shiftStart, setShiftStart] = useState("09:30:00");
+  const [shiftEnd, setShiftEnd] = useState("18:30:00");
+  const [shiftOvernight, setShiftOvernight] = useState(false);
+  const [shiftBreakMins, setShiftBreakMins] = useState("60");
+  const [shiftExpectedMins, setShiftExpectedMins] = useState("480");
+  const [shiftGraceLate, setShiftGraceLate] = useState("15");
+  const [shiftEarlyExit, setShiftEarlyExit] = useState("10");
+  const [shiftHalfDayMins, setShiftHalfDayMins] = useState("240");
+  const [shiftFullDayMins, setShiftFullDayMins] = useState("420");
+  const [shiftAllowOT, setShiftAllowOT] = useState(true);
+  const [shiftOTThreshold, setShiftOTThreshold] = useState("30");
+  const [shiftMaxOT, setShiftMaxOT] = useState("");
+  const [shiftWeeklyOff, setShiftWeeklyOff] = useState<number[]>([0]);
+  const [shiftIsDefault, setShiftIsDefault] = useState(false);
+
+  const [holidayDate, setHolidayDate] = useState(today);
+  const [holidayName, setHolidayName] = useState("");
+  const [holidayIsPaid, setHolidayIsPaid] = useState(true);
+
+  const [policyScope, setPolicyScope] = useState<"company" | "department" | "designation" | "employee">("employee");
+  const [policyTarget, setPolicyTarget] = useState("");
+  const [policyAttRequired, setPolicyAttRequired] = useState(true);
+  const [policyShiftID, setPolicyShiftID] = useState("");
+  const [policyAllowedLate, setPolicyAllowedLate] = useState("");
+  const [policyEarlyExit, setPolicyEarlyExit] = useState("");
+  const [policyAllowOT, setPolicyAllowOT] = useState<"" | "yes" | "no">("");
+  const [policyOTThreshold, setPolicyOTThreshold] = useState("");
+  const [policyMaxOT, setPolicyMaxOT] = useState("");
+  const [policySingleLateMax, setPolicySingleLateMax] = useState("");
+  const [policyWeeklyOff, setPolicyWeeklyOff] = useState<number[]>([]);
+  const [policyNotes, setPolicyNotes] = useState("");
+
+  const [effEmpID, setEffEmpID] = useState("");
+  const [effDate, setEffDate] = useState(today);
+  const [effConfig, setEffConfig] = useState<any | null>(null);
+  const [effLoading, setEffLoading] = useState(false);
+
+  const [file, setFile] = useState<File | null>(null);
+  const [corrEmpID, setCorrEmpID] = useState("");
+  const [corrType, setCorrType] = useState("check_in");
+  const [corrTime, setCorrTime] = useState(`${today}T09:30:00Z`);
+  const [corrReason, setCorrReason] = useState("Manual admin fix");
+
+  const [delFrom, setDelFrom] = useState(today);
+  const [delTo, setDelTo] = useState(today);
+  const [delEmpID, setDelEmpID] = useState("");
+  const [delLoading, setDelLoading] = useState(false);
+
+  const loadRefs = useCallback(async () => {
+    try {
+      const [units, desigs, locs, emps, sh, hols, pols] = await Promise.all([
+        api.listOrgUnits({ unitType: "department" }),
+        api.listOrgUnits({ unitType: "designation" }).catch(() => []),
+        api.listLocations(false).catch(() => []),
+        api.listEmployees({ activeOnly: true }),
+        api.listShifts(),
+        api.listHolidays(),
+        api.listAttendancePolicies(),
+      ]);
+      setDepartments(units || []);
+      setDesignations(desigs || []);
+      setLocations(locs || []);
+      setEmployees(emps || []);
+      setShifts(sh || []);
+      setHolidays(hols || []);
+      setPolicies(pols || []);
+      if (emps?.length) {
+        setCorrEmpID((p) => p || emps[0].employee_id);
+        setEffEmpID((p) => p || emps[0].employee_id);
+      }
+    } catch (e: any) {
+      setErrMsg(e.message || "Failed to load reference data");
+    }
+  }, [api]);
+
+  const loadRoster = useCallback(
+    async (dt = rosterDate, dept = rosterDeptID, loc = rosterLocID) => {
+      try {
+        const items = await api.listRoster({
+          date: dt,
+          department_id: dept || undefined,
+          work_location_id: loc || undefined,
+        });
+        setRoster(items || []);
+        setDraftMarks({});
+      } catch (e: any) {
+        setErrMsg(e.message);
+      }
+    },
+    [api, rosterDate, rosterDeptID, rosterLocID]
+  );
+
+  const loadSummaries = useCallback(async () => {
+    try {
+      const s = await api.listSummaries({
+        from,
+        to,
+        department_id: rosterDeptID || undefined,
+        work_location_id: rosterLocID || undefined,
+      });
+      setSummaries(s || []);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  }, [api, from, to, rosterDeptID, rosterLocID]);
+
+  useEffect(() => {
+    void loadRefs();
+    void loadSummaries();
+  }, [loadRefs, loadSummaries]);
+
+  useEffect(() => {
+    void loadRoster(rosterDate, rosterDeptID, rosterLocID);
+  }, [loadRoster, rosterDate, rosterDeptID, rosterLocID]);
+
+  const setEmployeeDraft = (empID: string, status: string, notes?: string) => {
+    setDraftMarks((prev) => ({
+      ...prev,
+      [empID]: { status, notes: notes ?? prev[empID]?.notes ?? "" },
+    }));
+  };
+
+  const markAllUnmarked = () => {
+    const next = { ...draftMarks };
+    for (const r of roster) {
+      if (r.is_payroll_locked || next[r.employee_id] || r.status !== "unmarked") continue;
+      next[r.employee_id] = { status: r.attendance_required ? "present" : "exempt", notes: "" };
+    }
+    setDraftMarks(next);
+  };
+
+  const saveRosterMarks = async () => {
+    const entries = Object.entries(draftMarks).map(([employee_id, v]) => ({
+      employee_id,
+      status: v.status,
+      notes: v.notes,
+    }));
+    if (entries.length === 0) return;
+    setSavingRoster(true);
+    setMsg("");
+    setErrMsg("");
+    try {
+      const res = await api.manualMarkAttendance({ date: rosterDate, finalize: true, entries });
+      setMsg(`Saved manual attendance for ${res.marked} employee(s) on ${rosterDate}.`);
+      await Promise.all([loadRoster(), loadSummaries()]);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    } finally {
+      setSavingRoster(false);
+    }
+  };
+
+  const resolvePeriod = async (finalize: boolean) => {
+    setMsg("");
+    setErrMsg("");
+    try {
+      const res = await api.resolvePeriod(from, to, finalize);
+      setMsg(`Resolved ${res.resolved_summaries} daily summaries.`);
+      await Promise.all([loadRoster(), loadSummaries()]);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const rosterCounts = useMemo(() => {
+    let present = 0, absent = 0, half = 0, exempt = 0, unmarked = 0;
+    for (const r of roster) {
+      const st = draftMarks[r.employee_id]?.status || r.status;
+      if (st === "present" || st === "late") present++;
+      else if (st === "absent") absent++;
+      else if (st === "half_day") half++;
+      else if (st === "exempt") exempt++;
+      else if (st === "unmarked") unmarked++;
+    }
+    return { present, absent, half, exempt, unmarked };
+  }, [roster, draftMarks]);
+
+  const saveShift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErrMsg("");
+    try {
+      const payload: any = {
+        name: shiftName,
+        start_time: shiftStart,
+        end_time: shiftEnd,
+        is_overnight: shiftOvernight,
+        break_minutes: Number(shiftBreakMins || 0),
+        expected_minutes: Number(shiftExpectedMins || 0),
+        grace_late_minutes: Number(shiftGraceLate || 0),
+        early_exit_grace_mins: Number(shiftEarlyExit || 0),
+        half_day_min_minutes: Number(shiftHalfDayMins || 0),
+        full_day_min_minutes: Number(shiftFullDayMins || 0),
+        allow_overtime: shiftAllowOT,
+        overtime_threshold_mins: Number(shiftOTThreshold || 0),
+        weekly_off_days: shiftWeeklyOff,
+        is_default: shiftIsDefault,
+      };
+      if (shiftMaxOT === "") {
+        if (editingShift) payload.clear_max_overtime = true;
+      } else {
+        payload.max_overtime_mins_per_day = Number(shiftMaxOT);
+      }
+
+      if (editingShift) {
+        await api.updateShift(editingShift.shift_id, payload);
+        setMsg("Shift updated.");
+      } else {
+        await api.createShift(payload);
+        setMsg("Shift created.");
+      }
+      setEditingShift(null);
+      await loadRefs();
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const addHoliday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErrMsg("");
+    try {
+      await api.createHoliday({
+        holiday_date: holidayDate,
+        name: holidayName.trim(),
+        is_paid: holidayIsPaid,
+      });
+      setMsg(`Holiday "${holidayName}" added.`);
+      setHolidayName("");
+      await loadRefs();
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const savePolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErrMsg("");
+    const payload: any = {
+      scope_type: policyScope,
+      attendance_required: policyAttRequired,
+    };
+    if (policyScope === "department") payload.department_id = policyTarget;
+    if (policyScope === "designation") payload.designation_id = policyTarget;
+    if (policyScope === "employee") payload.employee_id = policyTarget;
+    if (policyShiftID) payload.shift_id = policyShiftID;
+    if (policyAllowedLate !== "") payload.allowed_late_minutes = Number(policyAllowedLate);
+    if (policyEarlyExit !== "") payload.early_exit_grace_mins = Number(policyEarlyExit);
+    if (policyAllowOT !== "") payload.allow_overtime = policyAllowOT === "yes";
+    if (policyOTThreshold !== "") payload.overtime_threshold_mins = Number(policyOTThreshold);
+    if (policyMaxOT !== "") payload.max_overtime_mins_per_day = Number(policyMaxOT);
+    if (policySingleLateMax !== "") payload.single_late_max_mins = Number(policySingleLateMax);
+    if (policyWeeklyOff.length > 0) payload.weekly_off_days = policyWeeklyOff;
+    if (policyNotes.trim()) payload.notes = policyNotes.trim();
+    try {
+      await api.saveAttendancePolicy(payload);
+      setMsg("Attendance policy saved.");
+      await loadRefs();
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const uploadFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file) return;
+    setMsg("");
+    setErrMsg("");
+    try {
+      const res = await api.importAttendanceFile(file);
+      setMsg(`File imported: ${res.imported} new, ${res.duplicates} duplicates, ${res.failed} failed (total ${res.total})`);
+      setFile(null);
+      await Promise.all([loadRoster(), loadSummaries()]);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const addCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErrMsg("");
+    try {
+      await api.addAttendanceCorrection({
+        employee_id: corrEmpID,
+        event_type: corrType,
+        event_time: corrTime,
+        reason: corrReason,
+      });
+      setMsg("Correction punch added & day resolved!");
+      await Promise.all([loadRoster(), loadSummaries()]);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const deletePeriod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!confirm(`Delete unlocked attendance from ${delFrom} to ${delTo}?`)) return;
+    setDelLoading(true);
+    setMsg("");
+    setErrMsg("");
+    try {
+      const res = await api.deleteAttendancePeriod({
+        from: delFrom,
+        to: delTo,
+        employee_id: delEmpID || undefined,
+      });
+      setMsg(`Deleted ${res.events_deleted} events and ${res.summaries_deleted} summaries.`);
+      await Promise.all([loadRoster(), loadSummaries()]);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    } finally {
+      setDelLoading(false);
+    }
+  };
+
+  const pendingChangesCount = Object.keys(draftMarks).length;
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-extrabold text-slate-900">Attendance Management</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Roll-call, shift templates, hierarchical attendance policies, imports, and corrections.
+          </p>
+        </div>
+
+        {msg && <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 text-sm font-semibold text-indigo-800">{msg}</div>}
+        {errMsg && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm font-semibold text-red-700">{errMsg}</div>}
+
+        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-200/60 p-1.5 md:grid-cols-4">
+          {(
+            [
+              ["rollcall", "Roll-Call & Summaries"],
+              ["shifts", "Shifts & Holidays"],
+              ["policies", "Attendance Policies"],
+              ["import", "File Import & Corrections"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`rounded-xl px-3 py-2 text-xs font-bold transition ${
+                tab === id ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:bg-white/60"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "rollcall" && (
+          <>
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-slate-900">Manual Attendance Roll-Call</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="date" className="rounded-xl border px-2.5 py-1.5 text-sm" value={rosterDate} onChange={(e) => setRosterDate(e.target.value)} />
+                  <select className="rounded-xl border px-2.5 py-1.5 text-sm" value={rosterDeptID} onChange={(e) => setRosterDeptID(e.target.value)}>
+                    <option value="">All Departments</option>
+                    {departments.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                  </select>
+                  <select className="rounded-xl border px-2.5 py-1.5 text-sm" value={rosterLocID} onChange={(e) => setRosterLocID(e.target.value)}>
+                    <option value="">All Sites</option>
+                    {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                  <button type="button" onClick={markAllUnmarked} className="rounded-xl border border-emerald-600 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                    Mark Unmarked
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingRoster || pendingChangesCount === 0}
+                    onClick={saveRosterMarks}
+                    className="rounded-xl bg-[#49B9DF] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    Save ({pendingChangesCount})
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-bold text-emerald-700">Present: {rosterCounts.present}</span>
+                <span className="rounded-full bg-amber-50 px-2.5 py-1 font-bold text-amber-700">Half: {rosterCounts.half}</span>
+                <span className="rounded-full bg-rose-50 px-2.5 py-1 font-bold text-rose-700">Absent: {rosterCounts.absent}</span>
+                <span className="rounded-full bg-violet-50 px-2.5 py-1 font-bold text-violet-700">Exempt: {rosterCounts.exempt}</span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 font-bold text-slate-600">Unmarked: {rosterCounts.unmarked}</span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2">Employee</th>
+                      <th>Dept / Site</th>
+                      <th>Punches</th>
+                      <th>Status</th>
+                      <th>Mark</th>
+                      <th>Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {roster.map((r) => {
+                      const draft = draftMarks[r.employee_id];
+                      const effectiveStatus = draft?.status || r.status;
+                      return (
+                        <tr key={r.employee_id} className={draft ? "bg-indigo-50/40" : ""}>
+                          <td className="py-2.5 font-bold text-slate-900">
+                            {r.full_name}
+                            <div className="text-xs font-normal text-slate-500">{r.employee_code}</div>
+                          </td>
+                          <td className="text-xs text-slate-600">{r.department_name || "—"}</td>
+                          <td className="text-xs">{r.punch_count}</td>
+                          <td><StatusBadge status={effectiveStatus} dirty={Boolean(draft)} /></td>
+                          <td>
+                            {r.is_payroll_locked ? (
+                              <span className="text-xs text-slate-400">Locked</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {(["present", "half_day", "absent", "late"] as const).map((st) => (
+                                  <button
+                                    key={st}
+                                    type="button"
+                                    onClick={() => setEmployeeDraft(r.employee_id, st)}
+                                    className={`rounded-lg border px-2 py-1 text-xs font-bold ${
+                                      effectiveStatus === st ? "bg-slate-900 text-white border-slate-900" : "bg-slate-50 text-slate-700"
+                                    }`}
+                                  >
+                                    {st.replace("_", " ")}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <input
+                              className="w-32 rounded-lg border px-2 py-1 text-xs"
+                              value={draft?.notes ?? r.notes ?? ""}
+                              onChange={(e) => setEmployeeDraft(r.employee_id, effectiveStatus === "unmarked" ? "present" : effectiveStatus, e.target.value)}
+                              placeholder="Note"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-slate-900">Daily Summaries</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="date" className="rounded-xl border px-3 py-1.5 text-sm" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <input type="date" className="rounded-xl border px-3 py-1.5 text-sm" value={to} onChange={(e) => setTo(e.target.value)} />
+                  <button onClick={() => void loadSummaries()} className="rounded-xl border px-3 py-1.5 text-sm font-bold">Refresh</button>
+                  <button onClick={() => void resolvePeriod(false)} className="rounded-xl bg-indigo-600 px-4 py-1.5 text-sm font-bold text-white">Resolve</button>
+                  <button onClick={() => void resolvePeriod(true)} className="rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-bold text-white">Resolve &amp; Finalize</button>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2">Date</th><th>Employee</th><th>Status</th><th>Worked</th><th>Late</th><th>OT</th><th>Payable</th><th>Locked</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {summaries.map((s) => (
+                      <tr key={s.summary_id}>
+                        <td className="py-2">{s.attendance_date}</td>
+                        <td className="font-bold">{s.employee_name || s.employee_id}</td>
+                        <td><StatusBadge status={s.status} /></td>
+                        <td>{s.worked_minutes}m</td>
+                        <td>{s.late_minutes}m</td>
+                        <td>{s.overtime_minutes}m</td>
+                        <td>{s.payable_fraction}</td>
+                        <td>{s.is_payroll_locked ? "Yes" : "No"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === "shifts" && (
+          <div className="grid gap-6 lg:grid-cols-3">
+            <form onSubmit={saveShift} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold">{editingShift ? `Edit Shift: ${editingShift.name}` : "Create Shift"}</h2>
+                {editingShift && <button type="button" onClick={() => setEditingShift(null)} className="text-xs underline">Cancel</button>}
+              </div>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <input className={`col-span-2 ${inputCls}`} value={shiftName} onChange={(e) => setShiftName(e.target.value)} required placeholder="Shift Name" />
+                <input type="time" step="1" className={inputCls} value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} required />
+                <input type="time" step="1" className={inputCls} value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} required />
+                <label className="col-span-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={shiftOvernight} onChange={(e) => setShiftOvernight(e.target.checked)} /> Overnight</label>
+                <label className="col-span-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={shiftIsDefault} onChange={(e) => setShiftIsDefault(e.target.checked)} /> Default Shift</label>
+                <input type="number" className={inputCls} value={shiftBreakMins} onChange={(e) => setShiftBreakMins(e.target.value)} placeholder="Break mins" />
+                <input type="number" className={inputCls} value={shiftExpectedMins} onChange={(e) => setShiftExpectedMins(e.target.value)} placeholder="Expected mins" />
+                <input type="number" className={inputCls} value={shiftGraceLate} onChange={(e) => setShiftGraceLate(e.target.value)} placeholder="Grace late" />
+                <input type="number" className={inputCls} value={shiftEarlyExit} onChange={(e) => setShiftEarlyExit(e.target.value)} placeholder="Early exit" />
+                <input type="number" className={inputCls} value={shiftHalfDayMins} onChange={(e) => setShiftHalfDayMins(e.target.value)} placeholder="Half day mins" />
+                <input type="number" className={inputCls} value={shiftFullDayMins} onChange={(e) => setShiftFullDayMins(e.target.value)} placeholder="Full day mins" />
+                <input type="number" className={inputCls} value={shiftOTThreshold} onChange={(e) => setShiftOTThreshold(e.target.value)} placeholder="OT threshold" />
+                <input type="number" className={inputCls} value={shiftMaxOT} onChange={(e) => setShiftMaxOT(e.target.value)} placeholder="Max OT" />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAYS.map((l, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setShiftWeeklyOff((p) => (p.includes(idx) ? p.filter((x) => x !== idx) : [...p, idx]))}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${shiftWeeklyOff.includes(idx) ? "bg-indigo-600 text-white" : ""}`}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <button className="w-full rounded-xl bg-slate-900 py-2 text-sm font-bold text-white">
+                {editingShift ? "Update Shift" : "Save Shift"}
+              </button>
+            </form>
+
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
+                <h3 className="font-bold text-sm">Existing Shifts</h3>
+                {shifts.map((s) => (
+                  <div key={s.shift_id} className="flex justify-between rounded-lg bg-slate-50 p-2">
+                    <span><b>{s.name}</b> ({s.start_time.slice(0, 5)}–{s.end_time.slice(0, 5)})</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingShift(s);
+                        setShiftName(s.name);
+                        setShiftStart(s.start_time);
+                        setShiftEnd(s.end_time);
+                        setShiftOvernight(s.is_overnight);
+                        setShiftWeeklyOff(s.weekly_off_days || [0]);
+                        setShiftIsDefault(s.is_default);
+                      }}
+                      className="text-indigo-600 font-bold"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <form onSubmit={addHoliday} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
+                <h3 className="font-bold text-sm">Holidays</h3>
+                <input type="date" className={inputCls} value={holidayDate} onChange={(e) => setHolidayDate(e.target.value)} required />
+                <input className={inputCls} placeholder="Holiday name" value={holidayName} onChange={(e) => setHolidayName(e.target.value)} required />
+                <label className="flex items-center gap-2"><input type="checkbox" checked={holidayIsPaid} onChange={(e) => setHolidayIsPaid(e.target.checked)} /> Paid</label>
+                <button className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white">Add Holiday</button>
+                <div className="pt-2 space-y-1">
+                  {holidays.map((h) => (
+                    <div key={h.holiday_id} className="flex justify-between bg-slate-50 p-2 rounded-lg">
+                      <span>{h.holiday_date} • {h.name}</span>
+                      <button type="button" onClick={() => void api.deleteHoliday(h.holiday_id).then(loadRefs)} className="text-rose-600 font-bold">Delete</button>
+                    </div>
+                  ))}
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {tab === "policies" && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form onSubmit={savePolicy} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+              <h2 className="text-lg font-bold">Attendance Policy Override</h2>
+              <div className="grid grid-cols-2 gap-3">
+                <select className={inputCls} value={policyScope} onChange={(e) => { setPolicyScope(e.target.value as any); setPolicyTarget(""); }}>
+                  <option value="company">Company</option>
+                  <option value="department">Department</option>
+                  <option value="designation">Designation</option>
+                  <option value="employee">Employee</option>
+                </select>
+                {policyScope !== "company" && (
+                  <select className={inputCls} value={policyTarget} onChange={(e) => setPolicyTarget(e.target.value)} required>
+                    <option value="">Select target…</option>
+                    {policyScope === "department" && departments.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                    {policyScope === "designation" && designations.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                    {policyScope === "employee" && employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+                  </select>
+                )}
+              </div>
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input type="checkbox" checked={policyAttRequired} onChange={(e) => setPolicyAttRequired(e.target.checked)} />
+                Attendance Required (uncheck for Exempt)
+              </label>
+              <select className={inputCls} value={policyShiftID} onChange={(e) => setPolicyShiftID(e.target.value)}>
+                <option value="">Inherit Shift</option>
+                {shifts.map((s) => <option key={s.shift_id} value={s.shift_id}>{s.name}</option>)}
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <input type="number" className={inputCls} value={policyAllowedLate} onChange={(e) => setPolicyAllowedLate(e.target.value)} placeholder="Allowed late mins" />
+                <input type="number" className={inputCls} value={policyEarlyExit} onChange={(e) => setPolicyEarlyExit(e.target.value)} placeholder="Early exit mins" />
+                <select className={inputCls} value={policyAllowOT} onChange={(e) => setPolicyAllowOT(e.target.value as any)}>
+                  <option value="">OT: Inherit</option><option value="yes">OT: Yes</option><option value="no">OT: No</option>
+                </select>
+                <input type="number" className={inputCls} value={policyOTThreshold} onChange={(e) => setPolicyOTThreshold(e.target.value)} placeholder="OT threshold" />
+                <input type="number" className={inputCls} value={policyMaxOT} onChange={(e) => setPolicyMaxOT(e.target.value)} placeholder="Max daily OT" />
+                <input type="number" className={inputCls} value={policySingleLateMax} onChange={(e) => setPolicySingleLateMax(e.target.value)} placeholder="Late > X => Half Day" />
+              </div>
+              <button className="w-full rounded-xl bg-[#49B9DF] py-2.5 text-sm font-bold text-white">Save Policy</button>
+            </form>
+
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
+                <h3 className="font-bold text-sm">Active Policies ({policies.length})</h3>
+                {policies.map((p) => (
+                  <div key={p.policy_id} className="flex justify-between rounded-lg bg-slate-50 p-2">
+                    <span><b>{p.scope_type}</b>: {p.department_name || p.designation_name || p.employee_name || "Company"} ({p.attendance_required ? "Required" : "Exempt"})</span>
+                    <button type="button" onClick={() => void api.deleteAttendancePolicy(p.policy_id).then(loadRefs)} className="text-rose-600 font-bold">Delete</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
+                <h3 className="font-bold text-sm">Effective Policy Checker</h3>
+                <select className={inputCls} value={effEmpID} onChange={(e) => setEffEmpID(e.target.value)}>
+                  {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+                </select>
+                <input type="date" className={inputCls} value={effDate} onChange={(e) => setEffDate(e.target.value)} />
+                <button
+                  type="button"
+                  disabled={effLoading}
+                  onClick={async () => {
+                    setEffLoading(true);
+                    try {
+                      setEffConfig(await api.getEffectiveAttendancePolicy(effEmpID, effDate));
+                    } finally {
+                      setEffLoading(false);
+                    }
+                  }}
+                  className="w-full rounded-xl bg-slate-900 py-2 text-xs font-bold text-white"
+                >
+                  {effLoading ? "Checking..." : "Show Effective Rules"}
+                </button>
+                {effConfig && (
+                  <pre className="rounded-xl bg-slate-50 p-3 text-[11px] overflow-x-auto">
+                    {JSON.stringify(effConfig, null, 2)}
+                  </pre>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === "import" && (
+          <div className="space-y-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <form onSubmit={uploadFile} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+                <h2 className="text-lg font-bold">Method 5: Upload .dat / .csv</h2>
+                <input type="file" accept=".dat,.txt,.csv" onChange={(e) => setFile(e.target.files?.[0] || null)} className="w-full text-xs" />
+                <button disabled={!file} className="w-full rounded-xl bg-[#49B9DF] py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                  Upload &amp; Import
+                </button>
+              </form>
+
+              <form onSubmit={addCorrection} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+                <h2 className="text-lg font-bold">Manual Correction Punch</h2>
+                <select className={inputCls} value={corrEmpID} onChange={(e) => setCorrEmpID(e.target.value)} required>
+                  {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <select className={inputCls} value={corrType} onChange={(e) => setCorrType(e.target.value)}>
+                    <option value="check_in">Check In</option><option value="check_out">Check Out</option>
+                  </select>
+                  <input type="datetime-local" step="1" className={inputCls} value={corrTime.replace("Z", "")} onChange={(e) => setCorrTime(`${e.target.value}Z`)} />
+                </div>
+                <input className={inputCls} value={corrReason} onChange={(e) => setCorrReason(e.target.value)} placeholder="Reason" />
+                <button className="w-full rounded-xl bg-amber-600 py-2.5 text-sm font-bold text-white">Add Correction</button>
+              </form>
+            </div>
+
+            <form onSubmit={deletePeriod} className="rounded-2xl border-2 border-rose-200 bg-white p-5 space-y-3">
+              <h2 className="text-lg font-bold text-rose-900">Delete Attendance (Period)</h2>
+              <div className="grid gap-3 md:grid-cols-3">
+                <input type="date" className={inputCls} value={delFrom} onChange={(e) => setDelFrom(e.target.value)} required />
+                <input type="date" className={inputCls} value={delTo} onChange={(e) => setDelTo(e.target.value)} required />
+                <select className={inputCls} value={delEmpID} onChange={(e) => setDelEmpID(e.target.value)}>
+                  <option value="">ALL Employees</option>
+                  {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+                </select>
+              </div>
+              <button disabled={delLoading} className="rounded-xl bg-rose-600 px-5 py-2 text-sm font-bold text-white">
+                {delLoading ? "Deleting..." : "Delete Attendance Period"}
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+```
+
+---
+
+### 3. `src/app/leave/page.tsx`
+```tsx
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useHRAuth } from "@/context/HRAuthContext";
+
+export default function LeavePage() {
+  const { api } = useHRAuth();
+  const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  const [leaveTypes, setLeaveTypes] = useState<any[]>([]);
+  const [policies, setPolicies] = useState<any[]>([]);
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [orgUnits, setOrgUnits] = useState<any[]>([]);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [balances, setBalances] = useState<any[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
+
+  const [code, setCode] = useState("CL");
+  const [name, setName] = useState("Casual Leave");
+  const [quota, setQuota] = useState(12);
+  const [description, setDescription] = useState("");
+  const [maxConsec, setMaxConsec] = useState("");
+  const [isPaid, setIsPaid] = useState(true);
+  const [requiresDoc, setRequiresDoc] = useState(false);
+  const [isRestricted, setIsRestricted] = useState(false);
+
+  const [editingType, setEditingType] = useState<any | null>(null);
+  const [editCode, setEditCode] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editQuota, setEditQuota] = useState(12);
+  const [editActive, setEditActive] = useState(true);
+
+  const [ruleLeaveTypeID, setRuleLeaveTypeID] = useState("");
+  const [ruleScope, setRuleScope] = useState<"designation" | "department" | "company" | "employee">("designation");
+  const [ruleTargetID, setRuleTargetID] = useState("");
+  const [ruleQuota, setRuleQuota] = useState(6);
+  const [ruleEligible, setRuleEligible] = useState(true);
+  const [ruleNotes, setRuleNotes] = useState("");
+
+  const [grantEmpID, setGrantEmpID] = useState("");
+  const [grantTypeID, setGrantTypeID] = useState("");
+  const [grantDays, setGrantDays] = useState(182);
+  const [grantNotes, setGrantNotes] = useState("Maternity leave allocation");
+
+  const [empID, setEmpID] = useState("");
+  const [leaveTypeID, setLeaveTypeID] = useState("");
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reason, setReason] = useState("Personal");
+  const [attachmentURL, setAttachmentURL] = useState("");
+
+  const departments = useMemo(() => orgUnits.filter((u) => u.unit_type === "department"), [orgUnits]);
+  const designations = useMemo(() => orgUnits.filter((u) => u.unit_type === "designation"), [orgUnits]);
+
+  const loadBalances = useCallback(
+    async (targetEmpID: string) => {
+      if (!targetEmpID) {
+        setBalances([]);
+        return;
+      }
+      try {
+        const year = new Date(startDate || Date.now()).getFullYear();
+        const b = await api.getLeaveBalances(targetEmpID, year);
+        setBalances(b || []);
+      } catch {
+        setBalances([]);
+      }
+    },
+    [api, startDate]
+  );
+
+  const load = useCallback(
+    async (filter = statusFilter) => {
+      try {
+        const [types, rules, emps, units, reqs] = await Promise.all([
+          api.listLeaveTypes(true),
+          api.listLeavePolicies(),
+          api.listEmployees({ activeOnly: true }),
+          api.listOrgUnits(),
+          api.listLeaveRequests(filter || undefined),
+        ]);
+        setLeaveTypes(types || []);
+        setPolicies(rules || []);
+        setEmployees(emps || []);
+        setOrgUnits(units || []);
+        setRequests(reqs || []);
+
+        const activeTypes = (types || []).filter((t: any) => t.is_active);
+        if (activeTypes.length) {
+          setRuleLeaveTypeID((p) => p || activeTypes[0].leave_type_id);
+          setGrantTypeID((p) => p || activeTypes[0].leave_type_id);
+          setLeaveTypeID((p) => p || activeTypes[0].leave_type_id);
+        }
+        if (emps?.length) {
+          setEmpID((p) => p || emps[0].employee_id);
+          setGrantEmpID((p) => p || emps[0].employee_id);
+        }
+      } catch (e: any) {
+        setErrMsg(e.message || "Failed to load leave data");
+      }
+    },
+    [api, statusFilter]
+  );
+
+  useEffect(() => {
+    void load(statusFilter);
+  }, [load, statusFilter]);
+
+  useEffect(() => {
+    if (empID) void loadBalances(empID);
+  }, [empID, loadBalances]);
+
+  const createType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErrMsg("");
+    try {
+      const res = await api.createLeaveType({
+        code,
+        name,
+        description: description || undefined,
+        is_paid: isPaid,
+        annual_quota: Number(quota),
+        requires_document: requiresDoc,
+        max_consecutive_days: maxConsec ? Number(maxConsec) : undefined,
+        is_restricted: isRestricted,
+      });
+      await load();
+      if (empID) await loadBalances(empID);
+      setMsg(`Leave Type "${res.code}" created.`);
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const saveEditType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingType) return;
+    try {
+      await api.updateLeaveType(editingType.leave_type_id, {
+        code: editCode,
+        name: editName,
+        annual_quota: Number(editQuota),
+        is_active: editActive,
+      });
+      setEditingType(null);
+      await load();
+      setMsg("Leave Type updated.");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const savePolicyRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.saveLeavePolicy({
+        leave_type_id: ruleLeaveTypeID,
+        scope_type: ruleScope,
+        department_id: ruleScope === "department" ? ruleTargetID : undefined,
+        designation_id: ruleScope === "designation" ? ruleTargetID : undefined,
+        employee_id: ruleScope === "employee" ? ruleTargetID : undefined,
+        annual_quota: Number(ruleQuota),
+        is_eligible: ruleEligible,
+        notes: ruleNotes || undefined,
+      });
+      await load();
+      setMsg("Leave policy rule saved.");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const grantSpecialLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.grantSpecialLeave({
+        employee_id: grantEmpID,
+        leave_type_id: grantTypeID,
+        days: Number(grantDays),
+        notes: grantNotes || undefined,
+      });
+      await load();
+      if (empID) await loadBalances(empID);
+      setMsg("Special leave granted.");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const applyLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.applyLeave({
+        employee_id: empID,
+        leave_type_id: leaveTypeID,
+        start_date: startDate,
+        end_date: endDate,
+        reason,
+        attachment_url: attachmentURL || undefined,
+      });
+      setAttachmentURL("");
+      await load();
+      await loadBalances(empID);
+      setMsg("Leave request submitted.");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const activeLeaveTypes = leaveTypes.filter((t) => t.is_active);
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-extrabold text-slate-900">
+          Leave Management &amp; Policies
+        </h1>
+        {msg && <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 text-sm font-semibold text-indigo-800">{msg}</div>}
+        {errMsg && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm font-semibold text-red-700">{errMsg}</div>}
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+            <h2 className="text-lg font-bold">1. Leave Types</h2>
+            <form onSubmit={createType} className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                <input className="rounded-xl border px-3 py-2 text-sm" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" required />
+                <input className="rounded-xl border px-3 py-2 text-sm" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required />
+                <input type="number" step="0.5" className="rounded-xl border px-3 py-2 text-sm" value={quota} onChange={(e) => setQuota(Number(e.target.value))} />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input className="col-span-2 rounded-xl border px-3 py-2 text-sm" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Policy rules" />
+                <input type="number" className="rounded-xl border px-3 py-2 text-sm" value={maxConsec} onChange={(e) => setMaxConsec(e.target.value)} placeholder="Max days" />
+              </div>
+              <div className="flex flex-wrap gap-4 text-xs">
+                <label className="flex items-center gap-1"><input type="checkbox" checked={isPaid} onChange={(e) => setIsPaid(e.target.checked)} />Paid</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={requiresDoc} onChange={(e) => setRequiresDoc(e.target.checked)} />Doc req</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={isRestricted} onChange={(e) => setIsRestricted(e.target.checked)} />Restricted</label>
+              </div>
+              <button className="w-full rounded-xl bg-[#49B9DF] py-2.5 text-sm font-bold text-white">Create Leave Type</button>
+            </form>
+
+            <div className="divide-y divide-slate-100 text-xs">
+              {leaveTypes.map((t) => (
+                <div key={t.leave_type_id} className="py-2">
+                  {editingType?.leave_type_id === t.leave_type_id ? (
+                    <form onSubmit={saveEditType} className="flex flex-wrap gap-2 bg-slate-50 p-2 rounded-xl">
+                      <input className="w-20 rounded border px-2 py-1" value={editCode} onChange={(e) => setEditCode(e.target.value)} required />
+                      <input className="flex-1 rounded border px-2 py-1" value={editName} onChange={(e) => setEditName(e.target.value)} required />
+                      <input type="number" className="w-16 rounded border px-2 py-1" value={editQuota} onChange={(e) => setEditQuota(Number(e.target.value))} />
+                      <label className="flex items-center gap-1"><input type="checkbox" checked={editActive} onChange={(e) => setEditActive(e.target.checked)} />Active</label>
+                      <button className="rounded bg-indigo-600 px-2.5 py-1 text-white font-bold">Save</button>
+                      <button type="button" onClick={() => setEditingType(null)} className="rounded border px-2 py-1">Cancel</button>
+                    </form>
+                  ) : (
+                    <div className="flex justify-between items-center">
+                      <span><b>{t.code}</b> — {t.name} ({t.annual_quota}/yr)</span>
+                      <button type="button" onClick={() => { setEditingType(t); setEditCode(t.code); setEditName(t.name); setEditQuota(t.annual_quota); setEditActive(t.is_active); }} className="text-indigo-600 font-bold">Edit</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+            <h2 className="text-lg font-bold">2. Apply Leave</h2>
+            <form onSubmit={applyLeave} className="space-y-3">
+              <select className="w-full rounded-xl border px-3 py-2 text-sm" value={empID} onChange={(e) => setEmpID(e.target.value)} required>
+                {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+              </select>
+              <select className="w-full rounded-xl border px-3 py-2 text-sm" value={leaveTypeID} onChange={(e) => setLeaveTypeID(e.target.value)} required>
+                {(balances.length > 0 ? balances : activeLeaveTypes).map((b: any) => (
+                  <option key={b.leave_type_id} value={b.leave_type_id}>
+                    {"leave_type_code" in b ? `${b.leave_type_code} — ${b.leave_type_name} (Avail: ${b.available})` : `${b.code} — ${b.name}`}
+                  </option>
+                ))}
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <input type="date" className="rounded-xl border px-3 py-2 text-sm" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                <input type="date" className="rounded-xl border px-3 py-2 text-sm" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input className="rounded-xl border px-3 py-2 text-sm" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason" />
+                <input className="rounded-xl border px-3 py-2 text-sm" value={attachmentURL} onChange={(e) => setAttachmentURL(e.target.value)} placeholder="Doc URL (optional)" />
+              </div>
+              <button className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white">Submit Leave Request</button>
+            </form>
+
+            {balances.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {balances.map((b) => (
+                  <div key={b.leave_type_id} className="rounded-xl bg-slate-50 p-2.5 border">
+                    <b>{b.leave_type_code}</b>: {b.available} / {b.allocated}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+            <h2 className="text-lg font-bold">3. Scoped Leave Rules</h2>
+            <form onSubmit={savePolicyRule} className="grid grid-cols-2 gap-2">
+              <select className="rounded-xl border px-3 py-2 text-sm" value={ruleLeaveTypeID} onChange={(e) => setRuleLeaveTypeID(e.target.value)}>
+                {activeLeaveTypes.map((t) => <option key={t.leave_type_id} value={t.leave_type_id}>{t.code} — {t.name}</option>)}
+              </select>
+              <select className="rounded-xl border px-3 py-2 text-sm" value={ruleScope} onChange={(e) => { setRuleScope(e.target.value as any); setRuleTargetID(""); }}>
+                <option value="designation">Designation</option>
+                <option value="department">Department</option>
+                <option value="company">Company</option>
+                <option value="employee">Employee</option>
+              </select>
+              {ruleScope !== "company" && (
+                <select className="col-span-2 rounded-xl border px-3 py-2 text-sm" value={ruleTargetID} onChange={(e) => setRuleTargetID(e.target.value)} required>
+                  <option value="">Select target...</option>
+                  {ruleScope === "designation" && designations.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                  {ruleScope === "department" && departments.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                  {ruleScope === "employee" && employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+                </select>
+              )}
+              <input type="number" step="0.5" className="rounded-xl border px-3 py-2 text-sm" value={ruleQuota} onChange={(e) => setRuleQuota(Number(e.target.value))} />
+              <input className="rounded-xl border px-3 py-2 text-sm" value={ruleNotes} onChange={(e) => setRuleNotes(e.target.value)} placeholder="Notes" />
+              <label className="col-span-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={ruleEligible} onChange={(e) => setRuleEligible(e.target.checked)} /> Eligible</label>
+              <button className="col-span-2 rounded-xl bg-slate-900 py-2 text-sm font-bold text-white">Save Policy Rule</button>
+            </form>
+            <div className="divide-y divide-slate-100 text-xs">
+              {policies.map((p) => (
+                <div key={p.rule_id} className="py-2 flex justify-between">
+                  <span><b>{p.leave_type_code}</b> ({p.scope_type}) → {p.annual_quota}d</span>
+                  <button type="button" onClick={() => void api.deleteLeavePolicy(p.rule_id).then(() => load())} className="text-rose-600 font-bold">Remove</button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+            <h2 className="text-lg font-bold">4. Special Employee Leave Grant</h2>
+            <form onSubmit={grantSpecialLeave} className="space-y-2">
+              <select className="w-full rounded-xl border px-3 py-2 text-sm" value={grantEmpID} onChange={(e) => setGrantEmpID(e.target.value)}>
+                {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+              </select>
+              <div className="grid grid-cols-3 gap-2">
+                <select className="col-span-2 rounded-xl border px-3 py-2 text-sm" value={grantTypeID} onChange={(e) => setGrantTypeID(e.target.value)}>
+                  {activeLeaveTypes.map((t) => <option key={t.leave_type_id} value={t.leave_type_id}>{t.code} — {t.name}</option>)}
+                </select>
+                <input type="number" step="0.5" className="rounded-xl border px-3 py-2 text-sm" value={grantDays} onChange={(e) => setGrantDays(Number(e.target.value))} />
+              </div>
+              <input className="w-full rounded-xl border px-3 py-2 text-sm" value={grantNotes} onChange={(e) => setGrantNotes(e.target.value)} />
+              <button className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white">Grant Leave Balance</button>
+            </form>
+          </section>
+        </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-lg font-bold">Leave Requests ({requests.length})</h2>
+            <select className="rounded-xl border px-3 py-1.5 text-sm" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="py-2">Employee</th><th>Type</th><th>Dates</th><th>Days</th><th>Status</th><th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {requests.map((req) => (
+                  <tr key={req.request_id}>
+                    <td className="py-2 font-bold">{req.employee_name || req.employee_id}</td>
+                    <td>{req.leave_type_code || req.leave_type_name}</td>
+                    <td className="text-xs">{req.start_date} → {req.end_date}</td>
+                    <td>{req.total_days}</td>
+                    <td className="capitalize font-semibold">{req.status}</td>
+                    <td className="text-right space-x-2">
+                      {req.status === "pending" && (
+                        <>
+                          <button onClick={() => void api.reviewLeave(req.request_id, true).then(() => load())} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white">Approve</button>
+                          <button onClick={() => void api.reviewLeave(req.request_id, false).then(() => load())} className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white">Reject</button>
+                          <button onClick={() => void api.cancelLeave(req.request_id).then(() => load())} className="rounded-lg border px-2.5 py-1 text-xs font-bold">Cancel</button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </AppShell>
+  );
+}
+```
+
+---
+
+### 4. `src/app/payroll/page.tsx`
+```tsx
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useHRAuth } from "@/context/HRAuthContext";
+
+export default function PayrollPage() {
+  const { api } = useHRAuth();
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const lastDay = new Date(y, now.getMonth() + 1, 0).getDate();
+  const defaultPeriodStart = `${y}-${m}-01`;
+
+  const [tab, setTab] = useState<"runs" | "salaries" | "rules" | "fines_loans">("runs");
+  const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [designations, setDesignations] = useState<any[]>([]);
+  const [payrollComponents, setPayrollComponents] = useState<any[]>([]);
+  const [salaries, setSalaries] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [unassigned, setUnassigned] = useState<any[]>([]);
+  const [runs, setRuns] = useState<any[]>([]);
+  const [selectedRun, setSelectedRun] = useState<any | null>(null);
+  const [runItems, setRunItems] = useState<any[]>([]);
+  const [rules, setRules] = useState<any[]>([]);
+  const [fines, setFines] = useState<any[]>([]);
+  const [loans, setLoans] = useState<any[]>([]);
+
+  const salaryFormRef = useRef<HTMLFormElement | null>(null);
+  const [salaryScope, setSalaryScope] = useState<"employee" | "designation" | "department" | "company">("employee");
+  const [salaryTargetID, setSalaryTargetID] = useState("");
+  const [salaryTemplateName, setSalaryTemplateName] = useState("");
+  const [salaryEffectiveFrom, setSalaryEffectiveFrom] = useState(defaultPeriodStart);
+  const [salaryComponents, setSalaryComponents] = useState<{ code: string; amount: number }[]>([
+    { code: "BASIC", amount: 0 },
+    { code: "HRA", amount: 0 },
+  ]);
+  const [salaryPF, setSalaryPF] = useState(true);
+  const [salaryESI, setSalaryESI] = useState(false);
+  const [salaryPT, setSalaryPT] = useState(true);
+
+  const [newCompCode, setNewCompCode] = useState("");
+  const [newCompType, setNewCompType] = useState<"earning" | "deduction" | "employer_contribution">("earning");
+  const [newCompDesc, setNewCompDesc] = useState("");
+  const [newCompTaxable, setNewCompTaxable] = useState(true);
+
+  const [periodStart, setPeriodStart] = useState(defaultPeriodStart);
+  const [periodEnd, setPeriodEnd] = useState(`${y}-${m}-${String(lastDay).padStart(2, "0")}`);
+
+  const [ruleType, setRuleType] = useState("overtime");
+  const [ruleCode, setRuleCode] = useState("OT_PAY");
+  const [calcType, setCalcType] = useState("multiplier");
+  const [basedOn, setBasedOn] = useState("hourly");
+  const [threshMins, setThreshMins] = useState(30);
+  const [ruleVal, setRuleVal] = useState(1.5);
+
+  const [fineEmpID, setFineEmpID] = useState("");
+  const [fineDate, setFineDate] = useState(now.toISOString().slice(0, 10));
+  const [fineAmount, setFineAmount] = useState(500);
+  const [fineReason, setFineReason] = useState("");
+
+  const [loanEmpID, setLoanEmpID] = useState("");
+  const [loanPrincipal, setLoanPrincipal] = useState(10000);
+  const [loanEMI, setLoanEMI] = useState(2000);
+  const [loanTotalEMIs, setLoanTotalEMIs] = useState(5);
+
+  const selectRun = useCallback(
+    async (r: any) => {
+      setSelectedRun(r);
+      try {
+        setRunItems((await api.listPayrollRunItems(r.run_id)) || []);
+      } catch {
+        setRunItems([]);
+      }
+    },
+    [api]
+  );
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [emps, depts, desigs, sals, tmpls, unass, rns, rls, fns, lns, comps] =
+        await Promise.all([
+          api.listEmployees({ activeOnly: true }),
+          api.listOrgUnits({ unitType: "department" }).catch(() => []),
+          api.listOrgUnits({ unitType: "designation" }).catch(() => []),
+          api.listSalaryStructures(),
+          api.listSalaryTemplates().catch(() => []),
+          api.listUnassignedSalaries().catch(() => []),
+          api.listPayrollRuns(),
+          api.listPayrollRules(),
+          api.listFines(),
+          api.listLoans(),
+          api.listPayrollComponents().catch(() => []),
+        ]);
+      setEmployees(emps || []);
+      setDepartments(depts || []);
+      setDesignations(desigs || []);
+      setSalaries(sals || []);
+      setTemplates(tmpls || []);
+      setUnassigned(unass || []);
+      setRuns(rns || []);
+      setRules(rls || []);
+      setFines(fns || []);
+      setLoans(lns || []);
+      setPayrollComponents(comps || []);
+      if (emps?.length) {
+        setFineEmpID((p) => p || emps[0].employee_id);
+        setLoanEmpID((p) => p || emps[0].employee_id);
+      }
+      if (rns?.length) {
+        setSelectedRun((prev: any) => {
+          const target = prev ? rns.find((x: any) => x.run_id === prev.run_id) || rns[0] : rns[0];
+          void selectRun(target);
+          return target;
+        });
+      }
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  }, [api, selectRun]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const totalGross = useMemo(
+    () => salaryComponents.reduce((s, c) => s + (Number(c.amount) || 0), 0),
+    [salaryComponents]
+  );
+
+  const handleAssignSalary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("");
+    setErrMsg("");
+    const clean = salaryComponents
+      .map((c) => ({ code: c.code.trim().toUpperCase(), amount: Number(c.amount) || 0 }))
+      .filter((c) => c.code && c.amount > 0);
+    try {
+      if (salaryScope === "employee") {
+        await api.saveSalaryStructure({
+          employee_id: salaryTargetID,
+          effective_from: salaryEffectiveFrom,
+          monthly_gross: totalGross,
+          components: clean,
+          pf_enabled: salaryPF,
+          esi_enabled: salaryESI,
+          pt_enabled: salaryPT,
+        });
+      } else {
+        await api.saveSalaryTemplate({
+          scope_type: salaryScope,
+          department_id: salaryScope === "department" ? salaryTargetID : undefined,
+          designation_id: salaryScope === "designation" ? salaryTargetID : undefined,
+          name: salaryTemplateName.trim() || `Default ${salaryScope}`,
+          monthly_gross: totalGross,
+          components: clean,
+          pf_enabled: salaryPF,
+          esi_enabled: salaryESI,
+          pt_enabled: salaryPT,
+        });
+      }
+      setMsg("Salary saved!");
+      await loadAll();
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const openPayslipPDF = async (runID: string, employeeID: string) => {
+    try {
+      const blob = await api.getPayslipPdf(runID, employeeID);
+      window.open(URL.createObjectURL(blob), "_blank", "noopener,noreferrer");
+    } catch (e: any) {
+      setErrMsg(e.message);
+    }
+  };
+
+  const activeTemplates = templates.filter((t) => t.is_active);
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-extrabold text-slate-900">
+            Payroll &amp; Payslips
+          </h1>
+          <div className="flex flex-wrap gap-2">
+            {(["runs", "salaries", "rules", "fines_loans"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-bold border ${
+                  tab === t ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
+                }`}
+              >
+                {t === "runs" ? "Payroll Runs" : t === "salaries" ? "Salary Structures" : t === "rules" ? "OT / Late Rules" : "Fines & Loans"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {msg && <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 text-sm font-semibold text-indigo-800">{msg}</div>}
+        {errMsg && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm font-semibold text-red-700">{errMsg}</div>}
+
+        {tab === "runs" && (
+          <div className="space-y-6">
+            <div className="grid gap-6 lg:grid-cols-3">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    const res = await api.createPayrollRun(periodStart, periodEnd);
+                    setSelectedRun(res);
+                    await loadAll();
+                    setMsg("Payroll draft run created.");
+                  } catch (err: any) {
+                    setErrMsg(err.message);
+                  }
+                }}
+                className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3"
+              >
+                <h2 className="font-bold">Create Payroll Run</h2>
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="date" className="rounded-xl border px-3 py-2 text-sm" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} />
+                  <input type="date" className="rounded-xl border px-3 py-2 text-sm" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} />
+                </div>
+                <button className="w-full rounded-xl bg-[#49B9DF] py-2.5 text-sm font-bold text-white">Create Draft Run</button>
+              </form>
+
+              <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5">
+                <div className="flex justify-between mb-3">
+                  <h2 className="font-bold">Payroll Runs ({runs.length})</h2>
+                  <button onClick={() => void loadAll()} className="text-xs font-bold text-indigo-600">Refresh</button>
+                </div>
+                <div className="divide-y divide-slate-100 text-sm">
+                  {runs.map((r) => (
+                    <div key={r.run_id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <button onClick={() => void selectRun(r)} className="text-left">
+                        <div className="font-bold">{r.period_start} → {r.period_end}</div>
+                        <div className="text-xs text-slate-500">Status: <b className="uppercase">{r.status}</b> • Net: INR {r.total_net.toFixed(2)}</div>
+                      </button>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(r.status === "draft" || r.status === "calculated" || r.status === "failed") && (
+                          <button onClick={() => void api.payrollRunAction(r.run_id, "execute").then(() => setTimeout(loadAll, 2000))} className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold text-white">Execute</button>
+                        )}
+                        {r.status === "calculated" && (
+                          <button onClick={() => void api.payrollRunAction(r.run_id, "approve").then(loadAll)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white">Approve &amp; Lock</button>
+                        )}
+                        {r.status === "approved" && (
+                          <button onClick={() => void api.payrollRunAction(r.run_id, "mark-paid").then(loadAll)} className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-bold text-white">Mark Paid</button>
+                        )}
+                        {r.status !== "approved" && r.status !== "paid" && (
+                          <button onClick={() => confirm("Delete run?") && void api.deletePayrollRun(r.run_id).then(loadAll)} className="rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700">Delete</button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {selectedRun && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                <h2 className="font-bold mb-3">Run Breakdown ({selectedRun.period_start} → {selectedRun.period_end})</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b text-xs uppercase text-slate-500">
+                      <tr><th className="py-2">Employee</th><th>Days</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th className="text-right">Payslip</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {runItems.map((it) => (
+                        <tr key={it.item_id}>
+                          <td className="py-2 font-bold">{it.employee_name} ({it.employee_code})</td>
+                          <td>{it.payable_days} / {it.total_days}</td>
+                          <td>INR {it.gross_amount.toFixed(2)}</td>
+                          <td>INR {it.deductions.toFixed(2)}</td>
+                          <td className="font-bold">INR {it.net_amount.toFixed(2)}</td>
+                          <td className="text-right">
+                            <button onClick={() => void openPayslipPDF(selectedRun.run_id, it.employee_id)} className="rounded-lg border border-indigo-600 px-2.5 py-1 text-xs font-bold text-indigo-700">PDF Payslip</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "salaries" && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form ref={salaryFormRef} onSubmit={handleAssignSalary} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+              <h2 className="font-bold">Assign Salary</h2>
+              <select className="w-full rounded-xl border px-3 py-2 text-sm" value={salaryScope} onChange={(e) => { setSalaryScope(e.target.value as any); setSalaryTargetID(""); }}>
+                <option value="employee">Specific Employee</option>
+                <option value="designation">Designation</option>
+                <option value="department">Department</option>
+                <option value="company">Company Default</option>
+              </select>
+              {salaryScope !== "company" && (
+                <select className="w-full rounded-xl border px-3 py-2 text-sm" value={salaryTargetID} onChange={(e) => setSalaryTargetID(e.target.value)} required>
+                  <option value="">Select…</option>
+                  {salaryScope === "employee" && employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+                  {salaryScope === "designation" && designations.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                  {salaryScope === "department" && departments.map((d) => <option key={d.org_unit_id} value={d.org_unit_id}>{d.name}</option>)}
+                </select>
+              )}
+              {salaryScope === "employee" ? (
+                <input type="date" className="w-full rounded-xl border px-3 py-2 text-sm" value={salaryEffectiveFrom} onChange={(e) => setSalaryEffectiveFrom(e.target.value)} />
+              ) : (
+                <input className="w-full rounded-xl border px-3 py-2 text-sm" value={salaryTemplateName} onChange={(e) => setSalaryTemplateName(e.target.value)} placeholder="Template Name" />
+              )}
+              <div className="rounded-xl bg-slate-50 p-3 space-y-2 border">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-bold uppercase text-slate-600">Components (Total: INR {totalGross})</span>
+                  <button type="button" onClick={() => setSalaryComponents((p) => [...p, { code: "", amount: 0 }])} className="text-xs font-bold text-indigo-600">+ Add</button>
+                </div>
+                {salaryComponents.map((c, idx) => (
+                  <div key={idx} className="flex gap-2">
+                    <input className="w-28 rounded-lg border px-2 py-1 text-xs uppercase font-mono" value={c.code} onChange={(e) => setSalaryComponents((p) => p.map((x, i) => (i === idx ? { ...x, code: e.target.value.toUpperCase() } : x)))} />
+                    <input type="number" className="flex-1 rounded-lg border px-2 py-1 text-xs" value={c.amount || ""} onChange={(e) => setSalaryComponents((p) => p.map((x, i) => (i === idx ? { ...x, amount: Number(e.target.value) } : x)))} />
+                    <button type="button" onClick={() => setSalaryComponents((p) => p.filter((_, i) => i !== idx))} className="text-rose-600 font-bold px-2">✕</button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-4 text-xs">
+                <label className="flex items-center gap-1"><input type="checkbox" checked={salaryPF} onChange={(e) => setSalaryPF(e.target.checked)} />PF</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={salaryESI} onChange={(e) => setSalaryESI(e.target.checked)} />ESI</label>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={salaryPT} onChange={(e) => setSalaryPT(e.target.checked)} />PT</label>
+              </div>
+              <button className="w-full rounded-xl bg-[#49B9DF] py-2.5 text-sm font-bold text-white">Save Salary</button>
+            </form>
+
+            <div className="space-y-6">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await api.createPayrollComponent({
+                    component_code: newCompCode.trim().toUpperCase(),
+                    component_type: newCompType,
+                    description: newCompDesc.trim(),
+                    is_taxable: newCompTaxable,
+                  });
+                  setNewCompCode("");
+                  setNewCompDesc("");
+                  await loadAll();
+                }}
+                className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2"
+              >
+                <h3 className="font-bold">Custom Components ({payrollComponents.length})</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <input className="rounded-xl border px-2.5 py-1.5 text-xs uppercase font-mono" value={newCompCode} onChange={(e) => setNewCompCode(e.target.value.toUpperCase())} placeholder="CODE" required />
+                  <select className="rounded-xl border px-2.5 py-1.5 text-xs" value={newCompType} onChange={(e) => setNewCompType(e.target.value as any)}>
+                    <option value="earning">Earning</option><option value="deduction">Deduction</option><option value="employer_contribution">Employer</option>
+                  </select>
+                </div>
+                <input className="w-full rounded-xl border px-2.5 py-1.5 text-xs" value={newCompDesc} onChange={(e) => setNewCompDesc(e.target.value)} placeholder="Description" required />
+                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={newCompTaxable} onChange={(e) => setNewCompTaxable(e.target.checked)} />Taxable</label>
+                <button className="w-full rounded-xl bg-slate-900 py-2 text-xs font-bold text-white">Create Component</button>
+              </form>
+
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 text-xs space-y-2">
+                <h3 className="font-bold text-amber-900">Unassigned Employees ({unassigned.length})</h3>
+                {unassigned.map((u) => (
+                  <div key={u.employee_id} className="flex justify-between bg-white p-2 rounded-lg">
+                    <span>{u.full_name} ({u.employee_code})</span>
+                    <button type="button" onClick={() => { setSalaryScope("employee"); setSalaryTargetID(u.employee_id); }} className="font-bold text-indigo-600">Assign</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs space-y-2">
+                <h3 className="font-bold text-sm">Active Salaries ({salaries.length}) &amp; Templates ({activeTemplates.length})</h3>
+                {salaries.map((s) => (
+                  <div key={s.salary_id} className="flex justify-between py-1 border-b">
+                    <span>{s.employee_name} ({s.employee_code})</span><b>INR {s.monthly_gross}</b>
+                  </div>
+                ))}
+                {activeTemplates.map((t) => (
+                  <div key={t.template_id} className="flex justify-between py-1">
+                    <span>{t.name} ({t.scope_type}) • INR {t.monthly_gross}</span>
+                    <button onClick={() => void api.deleteSalaryTemplate(t.template_id).then(loadAll)} className="text-rose-600 font-bold">Delete</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === "rules" && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.createPayrollRule({
+                  rule_type: ruleType,
+                  component_code: ruleCode,
+                  calculation_type: calcType,
+                  based_on: basedOn,
+                  threshold_mins: Number(threshMins),
+                  value: Number(ruleVal),
+                });
+                await loadAll();
+                setMsg("Payroll rule added.");
+              }}
+              className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3"
+            >
+              <h2 className="font-bold">Add OT / Late Rule</h2>
+              <div className="grid grid-cols-2 gap-2">
+                <select className="rounded-xl border px-3 py-2 text-sm" value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
+                  <option value="overtime">Overtime</option><option value="late">Late Deduction</option>
+                </select>
+                <input className="rounded-xl border px-3 py-2 text-sm" value={ruleCode} onChange={(e) => setRuleCode(e.target.value)} />
+                <select className="rounded-xl border px-3 py-2 text-sm" value={calcType} onChange={(e) => setCalcType(e.target.value)}>
+                  <option value="multiplier">Multiplier</option><option value="percentage">Percentage</option><option value="flat">Flat</option>
+                </select>
+                <select className="rounded-xl border px-3 py-2 text-sm" value={basedOn} onChange={(e) => setBasedOn(e.target.value)}>
+                  <option value="hourly">Hourly</option><option value="daily">Daily</option>
+                </select>
+                <input type="number" className="rounded-xl border px-3 py-2 text-sm" value={threshMins} onChange={(e) => setThreshMins(Number(e.target.value))} />
+                <input type="number" step="0.1" className="rounded-xl border px-3 py-2 text-sm" value={ruleVal} onChange={(e) => setRuleVal(Number(e.target.value))} />
+              </div>
+              <button className="w-full rounded-xl bg-[#49B9DF] py-2.5 text-sm font-bold text-white">Save Rule</button>
+            </form>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs space-y-2">
+              <h2 className="font-bold text-sm">Active Rules ({rules.length})</h2>
+              {rules.map((r) => (
+                <div key={r.rule_id} className="py-1.5 border-b">
+                  <b className="uppercase">{r.rule_type}</b> ({r.component_code}) • {r.calculation_type} {r.value} on {r.based_on} after {r.threshold_mins}m
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === "fines_loans" && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.createFine({ employee_id: fineEmpID, fine_date: fineDate, amount: Number(fineAmount), reason: fineReason });
+                setFineReason("");
+                await loadAll();
+              }}
+              className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3"
+            >
+              <h2 className="font-bold">Record Employee Fine</h2>
+              <select className="w-full rounded-xl border px-3 py-2 text-sm" value={fineEmpID} onChange={(e) => setFineEmpID(e.target.value)}>
+                {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <input type="date" className="rounded-xl border px-3 py-2 text-sm" value={fineDate} onChange={(e) => setFineDate(e.target.value)} />
+                <input type="number" className="rounded-xl border px-3 py-2 text-sm" value={fineAmount} onChange={(e) => setFineAmount(Number(e.target.value))} />
+              </div>
+              <input className="w-full rounded-xl border px-3 py-2 text-sm" value={fineReason} onChange={(e) => setFineReason(e.target.value)} placeholder="Reason" />
+              <button className="w-full rounded-xl bg-rose-600 py-2.5 text-sm font-bold text-white">Save Fine</button>
+              <div className="text-xs divide-y">
+                {fines.map((f) => <div key={f.fine_id} className="py-1.5 flex justify-between"><span>{f.employee_name} ({f.fine_date})</span><span>INR {f.amount} • {f.is_processed ? "Deducted" : "Pending"}</span></div>)}
+              </div>
+            </form>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await api.createLoan({ employee_id: loanEmpID, principal: Number(loanPrincipal), emi_amount: Number(loanEMI), total_emis: Number(loanTotalEMIs) });
+                await loadAll();
+              }}
+              className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3"
+            >
+              <h2 className="font-bold">Issue Employee Loan / Advance</h2>
+              <select className="w-full rounded-xl border px-3 py-2 text-sm" value={loanEmpID} onChange={(e) => setLoanEmpID(e.target.value)}>
+                {employees.map((e) => <option key={e.employee_id} value={e.employee_id}>{e.employee_code} — {e.full_name}</option>)}
+              </select>
+              <div className="grid grid-cols-3 gap-2">
+                <input type="number" className="rounded-xl border px-3 py-2 text-sm" value={loanPrincipal} onChange={(e) => setLoanPrincipal(Number(e.target.value))} />
+                <input type="number" className="rounded-xl border px-3 py-2 text-sm" value={loanEMI} onChange={(e) => setLoanEMI(Number(e.target.value))} />
+                <input type="number" className="rounded-xl border px-3 py-2 text-sm" value={loanTotalEMIs} onChange={(e) => setLoanTotalEMIs(Number(e.target.value))} />
+              </div>
+              <button className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-bold text-white">Issue Loan</button>
+              <div className="text-xs divide-y">
+                {loans.map((l) => <div key={l.loan_id} className="py-1.5 flex justify-between"><span>{l.employee_name} • INR {l.principal}</span><span>{l.paid_emis}/{l.total_emis} • {l.status}</span></div>)}
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+```
+
+---
+
+### 5. `src/context/PlatformAuthContext.tsx` (now backed by `@mbison-hr/api-client`)
+```tsx
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  createPlatformApi,
+  MbisonHrApiClient,
+  type PlatformApi,
+} from "@mbison-hr/api-client";
+import type { ActorSummary } from "@mbison-hr/shared-types";
+import { getOrCreatePlatformDeviceId, PLATFORM_KEYS } from "../lib/platformApi";
+
+interface PlatformAuthContextValue {
+  ready: boolean;
+  actor: ActorSummary | null;
+  api: PlatformApi;
+  completeLogin: (
+    accessToken: string,
+    refreshToken: string,
+    loggedActor: ActorSummary
+  ) => void;
+  logout: () => Promise<void>;
+}
+
+const PlatformAuthContext = createContext<PlatformAuthContextValue | null>(null);
+
+export function PlatformAuthProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [ready, setReady] = useState(false);
+  const [actor, setActor] = useState<ActorSummary | null>(null);
+
+  const clearStorage = useCallback(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(PLATFORM_KEYS.ACCESS);
+    window.localStorage.removeItem(PLATFORM_KEYS.REFRESH);
+    window.localStorage.removeItem(PLATFORM_KEYS.ACTOR);
+  }, []);
+
+  const client = useMemo(
+    () =>
+      new MbisonHrApiClient({
+        getAccessToken: () =>
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(PLATFORM_KEYS.ACCESS)
+            : null,
+        getRefreshToken: () =>
+          typeof window !== "undefined"
+            ? window.localStorage.getItem(PLATFORM_KEYS.REFRESH)
+            : null,
+        getDeviceId: getOrCreatePlatformDeviceId,
+        onTokensRefreshed: (access, refresh, refreshedActor) => {
+          if (typeof window === "undefined") return;
+          window.localStorage.setItem(PLATFORM_KEYS.ACCESS, access);
+          if (refresh) window.localStorage.setItem(PLATFORM_KEYS.REFRESH, refresh);
+          if (refreshedActor) {
+            window.localStorage.setItem(
+              PLATFORM_KEYS.ACTOR,
+              JSON.stringify(refreshedActor)
+            );
+          }
+        },
+        onAuthExpired: () => {
+          clearStorage();
+          setActor(null);
+        },
+      }),
+    [clearStorage]
+  );
+
+  const api = useMemo(() => createPlatformApi(client), [client]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const restoreSession = async () => {
+      if (typeof window === "undefined") return;
+      setReady(false);
+
+      const accessToken = window.localStorage.getItem(PLATFORM_KEYS.ACCESS);
+      const refreshToken = window.localStorage.getItem(PLATFORM_KEYS.REFRESH);
+      const rawActor = window.localStorage.getItem(PLATFORM_KEYS.ACTOR);
+
+      if (!accessToken && !refreshToken) {
+        clearStorage();
+        setActor(null);
+        setReady(true);
+        return;
+      }
+
+      try {
+        if (!accessToken && refreshToken) {
+          const refreshed = await client.refreshSession();
+          if (!refreshed) {
+            clearStorage();
+            setActor(null);
+            return;
+          }
+        }
+        const me = await api.me();
+        if (cancelled) return;
+        if (me.actor_type !== "platform_admin") {
+          clearStorage();
+          setActor(null);
+          return;
+        }
+        setActor(me);
+        window.localStorage.setItem(PLATFORM_KEYS.ACTOR, JSON.stringify(me));
+      } catch {
+        if (cancelled) return;
+        if (refreshToken && rawActor) {
+          try {
+            const cached = JSON.parse(rawActor) as ActorSummary;
+            setActor(cached.actor_type === "platform_admin" ? cached : null);
+          } catch {
+            clearStorage();
+            setActor(null);
+          }
+        } else {
+          clearStorage();
+          setActor(null);
+        }
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    };
+    void restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, client, clearStorage]);
+
+  const completeLogin = useCallback(
+    (accessToken: string, refreshToken: string, loggedActor: ActorSummary) => {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(PLATFORM_KEYS.ACCESS, accessToken);
+        if (refreshToken) {
+          window.localStorage.setItem(PLATFORM_KEYS.REFRESH, refreshToken);
+        }
+        window.localStorage.setItem(
+          PLATFORM_KEYS.ACTOR,
+          JSON.stringify(loggedActor)
+        );
+      }
+      setActor(loggedActor);
+    },
+    []
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {}
+    clearStorage();
+    setActor(null);
+  }, [api, clearStorage]);
+
+  return (
+    <PlatformAuthContext.Provider
+      value={{ ready, actor, api, completeLogin, logout }}
+    >
+      {children}
+    </PlatformAuthContext.Provider>
+  );
+}
+
+export function usePlatformAuth(): PlatformAuthContextValue {
+  const ctx = useContext(PlatformAuthContext);
+  if (!ctx) {
+    throw new Error("usePlatformAuth must be used inside PlatformAuthProvider");
+  }
+  return ctx;
+}
+```
+
+---
+
+### Rebuild & Verify
+From `mbison-hr-web`:
+```bash
+docker compose -f docker-compose.local.yml up -d --build --no-deps mbison-hr-web
+```
+1. All pages now route through `@mbison-hr/api-client`, `@mbison-hr/permissions`, and `@mbison-hr/shared-types`.
+2. `scripts/generate-icons.mjs` generates `public/icons/logo.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, and `og-image.png` during `npm run build`, and `Dockerfile` copies `/app/public` into the standalone runner.
+3. Visit `http://localhost:3001/manifest.webmanifest` and `http://localhost:3001/icons/logo.png` after build to verify the PWA manifest and icons load cleanly.
+Google AI models may make mistakes, so double-check outputs.
+Turn Drive on to save this conversation
+
+Your work is currently not being saved and will be lost, we recommend enabling Google Drive, you will always have the option to turn on Temporary chat for conversations you do not want to save to your chat history.
+Use Arrow Up and Arrow Down to select a turn, Enter to jump to it, and Escape to return to the chat.
+Start typing a prompt to see what our models can do
+
+
+
+
+
+
+
+Response ready.
